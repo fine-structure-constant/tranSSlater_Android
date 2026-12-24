@@ -33,6 +33,49 @@ class NativeHttpTest {
     }
   }
 
+  @Test fun postsFormBodyWithCookieAndContentType() {
+    ServerSocket(0).use { server ->
+      val worker = Executors.newSingleThreadExecutor()
+      val captured = worker.submit<String> {
+        server.accept().use { socket ->
+          val reader = socket.getInputStream().bufferedReader()
+          val requestLine = reader.readLine()
+          val headers = generateSequence { reader.readLine()?.takeIf { it.isNotEmpty() } }.joinToString("\n")
+          val contentLength = headers.lineSequence()
+            .firstOrNull { it.startsWith("Content-Length", true) }
+            ?.substringAfter(":")?.trim()?.toIntOrNull() ?: 0
+          val chars = CharArray(contentLength)
+          var read = 0
+          while (read < contentLength) {
+            val n = reader.read(chars, read, contentLength - read)
+            if (n < 0) break
+            read += n
+          }
+          val body = String(chars, 0, read)
+          socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray())
+          "$requestLine\n$headers\n\n$body"
+        }
+      }
+      try {
+        val response = NativeHttp.request(
+          URL("http://127.0.0.1:${server.localPort}/webtranslate"),
+          "POST",
+          mapOf(
+            "Cookie" to "OUTFOX_SEARCH_USER_ID=123",
+            "Content-Type" to "application/x-www-form-urlencoded"
+          ),
+          "i=hello&from=en&to=zh-CHS".toByteArray(Charsets.UTF_8)
+        )
+        assertEquals(200, response.status)
+        val raw = captured.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertTrue("应为 POST 请求：$raw", raw.startsWith("POST "))
+        assertTrue(raw, raw.contains("Cookie: OUTFOX_SEARCH_USER_ID=123"))
+        assertTrue(raw, raw.contains("Content-Type: application/x-www-form-urlencoded"))
+        assertTrue(raw, raw.endsWith("i=hello&from=en&to=zh-CHS"))
+      } finally { worker.shutdownNow() }
+    }
+  }
+
   @Test fun preservesHttpFailuresAndExplainsConnectionFailures() {
     ServerSocket(0).use { server ->
       val worker = Executors.newSingleThreadExecutor()
@@ -56,12 +99,12 @@ class NativeHttpTest {
     assertTrue(NativeHttp.describe(java.net.SocketException("Permission denied"), "example.com").contains("系统阻止"))
   }
 
-  @Test fun allThreeHostsHonorTheSystemConnectionPolicy() {
+  @Test fun allSupportedHostsHonorTheSystemConnectionPolicy() {
     ServerSocket(0).use { server ->
       val original = java.net.ProxySelector.getDefault()
       val worker = Executors.newSingleThreadExecutor()
       val seen = worker.submit<List<String>> {
-        (1..3).map {
+        (1..2).map {
           server.accept().use { socket ->
             val reader = socket.getInputStream().bufferedReader()
             val first = reader.readLine()
@@ -76,7 +119,7 @@ class NativeHttpTest {
         override fun connectFailed(uri: java.net.URI, address: java.net.SocketAddress, error: java.io.IOException) { }
       })
       try {
-        val hosts = listOf("dict.youdao.com", "aidemo.youdao.com", "translate.googleapis.com")
+        val hosts = listOf("dict.youdao.com", "translate.googleapis.com")
         for (host in hosts) assertEquals(200, NativeHttp.get(URL("http://$host/test")).status)
         val requests = seen.get(5, java.util.concurrent.TimeUnit.SECONDS)
         for ((index, host) in hosts.withIndex()) assertTrue(requests[index].contains("http://$host/test"))
@@ -101,7 +144,6 @@ class NativeHttpTest {
     org.junit.Assume.assumeTrue(System.getProperty("transslater.live") == "true")
     val queries = listOf(
       "https://dict.youdao.com/jsonapi?q=hello",
-      "https://aidemo.youdao.com/trans?q=Hello%20world&from=en&to=zh-CHS",
       "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=hello"
     )
     for (address in queries) {

@@ -13,7 +13,11 @@ import java.util.concurrent.Executors
 @InvokeArg
 class TranslationRequest {
   lateinit var url: String
+  var method: String = "GET"
   var referer: String? = null
+  var cookie: String? = null
+  var contentType: String? = null
+  var body: String? = null
   // Legacy Rust payload field; Android must follow system routing for all hosts.
   var direct: Boolean = false
 }
@@ -23,7 +27,7 @@ class TranslationNetworkPlugin(activity: Activity) : Plugin(activity) {
   private val requests = Executors.newFixedThreadPool(3)
 
   @Command
-  fun get(invoke: Invoke) {
+  fun request(invoke: Invoke) {
     val args = invoke.parseArgs(TranslationRequest::class.java)
     requests.execute {
       val result = JSObject()
@@ -31,8 +35,12 @@ class TranslationNetworkPlugin(activity: Activity) : Plugin(activity) {
       try {
         val url = URL(args.url)
         host = url.host
-        require(url.protocol == "https" && host in setOf("dict.youdao.com", "aidemo.youdao.com", "translate.googleapis.com")) { "不支持的翻译服务" }
-        val response = NativeHttp.get(url, args.referer)
+        require(url.protocol == "https" && host in setOf("dict.youdao.com", "translate.googleapis.com")) { "不支持的翻译服务" }
+        val headers = mutableMapOf<String, String>()
+        args.referer?.let { headers["Referer"] = it }
+        args.cookie?.let { headers["Cookie"] = it }
+        args.contentType?.let { headers["Content-Type"] = it }
+        val response = NativeHttp.request(url, args.method, headers, args.body?.toByteArray(Charsets.UTF_8))
         result.put("status", response.status)
         result.put("body", response.body)
       } catch (error: Exception) {

@@ -44,7 +44,11 @@ pub async fn send(
         #[serde(rename_all = "camelCase")]
         struct NativeRequest {
             url: String,
+            method: String,
             referer: Option<String>,
+            cookie: Option<String>,
+            content_type: Option<String>,
+            body: Option<String>,
             direct: bool,
         }
         #[derive(serde::Deserialize)]
@@ -53,10 +57,15 @@ pub async fn send(
             body: String,
             error: Option<String>,
         }
+        let headers = request.headers();
         let native = NATIVE.get().ok_or_else(|| TranslateError::Network("手机网络通道尚未就绪，请重新打开应用".into()))?;
-        let response: NativeResponse = native.run_mobile_plugin_async("get", NativeRequest {
+        let response: NativeResponse = native.run_mobile_plugin_async("request", NativeRequest {
             url: request.url().to_string(),
-            referer: request.headers().get("referer").and_then(|s| s.to_str().ok()).map(str::to_owned),
+            method: request.method().as_str().to_string(),
+            referer: headers.get("referer").and_then(|s| s.to_str().ok()).map(str::to_owned),
+            cookie: headers.get("cookie").and_then(|s| s.to_str().ok()).map(str::to_owned),
+            content_type: headers.get("content-type").and_then(|s| s.to_str().ok()).map(str::to_owned),
+            body: request.body().and_then(|b| b.as_bytes()).map(|b| String::from_utf8_lossy(b).into_owned()),
             direct: _direct,
         }).await.map_err(|_| TranslateError::Network("手机网络通道未响应，请重新打开应用".into()))?;
         if let Some(error) = response.error { return Err(TranslateError::Network(error)); }

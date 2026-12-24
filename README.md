@@ -12,11 +12,16 @@
 - 有道两个入口自动分流：单词查词典，句段直接翻译；缓存使用实际引擎和方向，两个入口可复用缓存。
 - 拼写纠正与模糊查词：`translateor` 显示 `translator`、`translation` 及简释，点选后查询完整词条。保留原输入，候选本身不记入历史，也不自动朗读。
 - 有道的数字/字符串错误码及空译文校验；失败不写入缓存和历史。结果标签显示实际方向，互换按实际目标语言执行。
+- 有道翻译改走 `dict.youdao.com/webtranslate`（动态密钥签名 + AES-128-CBC 解密），原 `aidemo` 固定签名接口已废弃；源语言取响应 `type` 字段。发音音频由有道词典提供，有道翻译结果退回系统朗读。
 - Android 系统选词翻译、分享文本、从文件管理器打开或分享文本文件；已打开应用和冷启动均接收一次并立即翻译。
 
 Windows 鼠标钩子、悬浮图标与资源管理器右键菜单在 Android 上分别由选词菜单、系统分享和文本文件打开入口替代。窗口尺寸预设、最大化及 Windows PDF/UI Automation 修复属于桌面系统能力；Android 保留触屏、安全区和键盘适配，不调用桌面窗口 API。旧窗口设置字段仅用于兼容数据。
 
 桌面同步基线为 `7ba48f2`。随后安卓版独立实现系统网络通道和手机导航布局；翻译路由、拼写候选、历史、导出与礼炮功能保留。此前源码备份位于 `test-results/before-desktop-sync.zip`，本次改动前备份位于 `test-results/before-mobile-polish.zip`。
+
+## 有道翻译接口迁移（升级版本号 6）
+
+有道已废弃 `aidemo.youdao.com` 的固定签名接口，两个平台同步迁移到 `dict.youdao.com/webtranslate`：先请求 `/webtranslate/key` 获取动态 `secretKey` / `aesKey` / `aesIv`，用 `secretKey` 签名提交表单，再对响应做 AES-128-CBC 解密；源语言从响应 `type` 字段（如 `en2zh-CHS`）解析。Android 的系统网络通道扩展为支持 POST 表单、Cookie 与 Content-Type 请求头，`aidemo.youdao.com` 已从允许的域名列表移除。应用版本升至 0.2.0（versionCode 6），可直接覆盖安装旧版并保留数据。
 
 ## 手机网络与界面（升级版本号 4）
 

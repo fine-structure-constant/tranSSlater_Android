@@ -12,20 +12,33 @@ object NativeHttp {
   private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
   fun get(url: URL, referer: String? = null): Response {
+    val headers = mutableMapOf<String, String>()
+    if (referer != null) headers["Referer"] = referer
+    return request(url, "GET", headers)
+  }
+
+  fun request(url: URL, method: String, headers: Map<String, String>, body: ByteArray? = null): Response {
     // The Android network policy applies equally to every engine. NO_PROXY here
     // bypassed that policy for Youdao even when the same URL worked in a browser.
     val connection = url.openConnection() as HttpURLConnection
     try {
+      connection.requestMethod = method
       connection.connectTimeout = 12000
       connection.readTimeout = 18000
       connection.instanceFollowRedirects = false
       connection.useCaches = false
       connection.setRequestProperty("User-Agent", USER_AGENT)
       connection.setRequestProperty("Accept", "application/json")
-      if (referer != null) connection.setRequestProperty("Referer", referer)
+      for ((name, value) in headers) connection.setRequestProperty(name, value)
+      val bodyBytes = body?.takeIf { it.isNotEmpty() }
+      if (bodyBytes != null) {
+        connection.doOutput = true
+        connection.setFixedLengthStreamingMode(bodyBytes.size)
+        connection.outputStream.use { it.write(bodyBytes) }
+      }
       val status = connection.responseCode
       val raw = if (status in 200..299) connection.inputStream else connection.errorStream
-      val body = if (raw == null) "" else raw.use {
+      val responseBody = if (raw == null) "" else raw.use {
         val stream = if (connection.contentEncoding.equals("gzip", true)) GZIPInputStream(it) else it
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
@@ -39,7 +52,7 @@ object NativeHttp {
         }
         out.toString("UTF-8")
       }
-      return Response(status, body)
+      return Response(status, responseBody)
     } finally { connection.disconnect() }
   }
 
